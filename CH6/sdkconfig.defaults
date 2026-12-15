@@ -1,0 +1,10 @@
+# sdkconfig.defaults — ESP32-S3-Relay-6CH (ESP-IDF 5.x)
+# Пользовательская таблица разделов (partitions.csv: factory 2 МБ + storage FAT 2 МБ
+# для вкладки «Сохранить»). Размер flash подберите под ваш модуль ESP32-S3-WROOM:
+# ниже 16 МБ (N16R8); для 8 МБ — CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y, для 4 МБ — 4MB.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="16MB"
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=4096
+CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y
