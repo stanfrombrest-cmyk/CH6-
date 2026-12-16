@@ -1,0 +1,46 @@
+#ifndef WIFI_MANAGER_H
+#define WIFI_MANAGER_H
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#define AP_SSID        "Relay6_Setup"
+#define AP_PASSWORD    "12345678"
+#define AP_MAX_CONN    4
+#define WIFI_MAX_RETRY 5
+
+// Wi-Fi включается ТОЛЬКО чекбоксом "Включить Wi-Fi" на странице
+// "Настройки" (NVS "wifi"/"enabled"). Пока флаг выключен, радиомодуль
+// не инициализируется и не запускается вовсе.
+bool wifi_is_enabled(void);
+void wifi_set_enabled(bool en);   // сохраняет в NVS и стартует/останавливает
+
+// Главная функция запуска Wi-Fi (неблокирующая).
+// Сама проверяет флаг "Включить Wi-Fi" и ничего не делает, если он снят.
+void wifi_manager_start(void);
+
+// Управление режимом
+void wifi_start_ap(void);
+void wifi_start_sta(const char *ssid, const char *pass);
+void wifi_apply_credentials(const char *ssid, const char *pass);
+
+// Сохранение и загрузка
+bool wifi_load_credentials(char *ssid, size_t ssid_len,
+                           char *pass, size_t pass_len);
+void wifi_save_credentials(const char *ssid, const char *pass);
+
+// Остановка Wi-Fi (для переключения на Ethernet)
+void wifi_manager_stop(void);
+
+// Статус
+bool wifi_is_connected(void);
+const char *wifi_get_ip(void);
+
+/* Fix16: аварийный AP-портал (запускается кнопкой DL >= 10 c — ap_portal.c).
+   Игнорирует чекбокс «Включить Wi-Fi»: инициализирует радиомодуль при
+   необходимости, поднимает AP Relay6_Setup (+ STA к сохранённой сети, если
+   креды есть). Пока портал активен, wifi_manager_stop его не гасит. */
+void wifi_force_ap_start(void);
+bool wifi_portal_active(void);
+
+#endif
