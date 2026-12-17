@@ -1,0 +1,9 @@
+dependencies:
+  espressif/cjson: "^1.7.15"
+
+  espressif/mqtt:
+      version: "^1.0.0"
+
+  # mDNS (вкладка "mDNS" — обнаружение устройства и поиск других
+  # контроллеров в локальной сети; сервисы _http._tcp и _kincony._tcp)
+  espressif/mdns: "^1.8.0"
