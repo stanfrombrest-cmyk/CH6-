@@ -1,0 +1,8 @@
+# Name,   Type, SubType, Offset,  Size,  Flags
+# Таблица разделов для ESP32-S3-Relay-6CH (вкладка «Сохранить» — образы NVS
+# хранятся в разделе storage, FAT ~2 МБ, геометрия как в проекте DM4 Fix9).
+# Раскладка помещается в 4 МБ flash и подходит для модулей 4/8/16 МБ.
+nvs,      data, nvs,     0x9000,  0x6000,
+phy_init, data, phy,     0xf000,  0x1000,
+factory,  app,  factory, 0x10000, 0x200000,
+storage,  data, fat,     0x210000, 0x1F0000,
