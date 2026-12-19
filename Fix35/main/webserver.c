@@ -2551,16 +2551,7 @@ static esp_err_t rs485_xye_emu_set_api_post_handler(httpd_req_t *req) {
 // ВАЖНО: обработчики БЕЗ ESP_LOG — иначе опрос вкладки сам заливал бы журнал.
 // Ответ — text/plain (сырые строки лога), счётчик — в заголовке X-Log-Total.
 // ============================================
-/* Fix35: буфер ответа СТАТИЧЕСКИЙ (8 КБ) вместо malloc(20 КБ) на каждый
-   опрос. httpd обрабатывает запросы по одному в своей задаче, поэтому
-   статический буфер безопасен (тот же приём уже используется в OTA).
-   Раньше на CH6 (внутренняя куча ~270 КБ) при исчерпании/фрагментации
-   кучи malloc(20 КБ) падал почти всегда — вкладка Log забивалась красными
-   «no mem», а счётчик показывал 0 байт. Теперь опрос журнала работает
-   даже при почти исчерпанной куче, и по 20 КБ на каждый опрос не
-   фрагментируют память. */
-#define LOG_API_CHUNK  (8u * 1024u)   // максимум байт журнала за один ответ
-static char s_log_chunk[LOG_API_CHUNK];
+#define LOG_API_CHUNK  (20u * 1024u)   // максимум байт журнала за один ответ
 
 static esp_err_t log_api_get_handler(httpd_req_t *req) {
     // параметр ?since=<счётчик> — отдать только новые байты
@@ -2578,7 +2569,12 @@ static esp_err_t log_api_get_handler(httpd_req_t *req) {
 
     bool gap = false;
     uint64_t next = 0;
-    size_t n = log_capture_get(since, s_log_chunk, LOG_API_CHUNK, &gap, &next);
+    char *out = malloc(LOG_API_CHUNK);
+    if (!out) {
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no mem");
+        return ESP_FAIL;
+    }
+    size_t n = log_capture_get(since, out, LOG_API_CHUNK, &gap, &next);
 
     char total_str[24];
     snprintf(total_str, sizeof(total_str), "%llu", (unsigned long long)log_capture_total());
@@ -2589,7 +2585,9 @@ static esp_err_t log_api_get_handler(httpd_req_t *req) {
     httpd_resp_set_hdr(req, "X-Log-Next", next_str);
     httpd_resp_set_hdr(req, "X-Log-Gap", gap ? "1" : "0");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    return httpd_resp_send(req, s_log_chunk, (int)n);
+    esp_err_t rc = httpd_resp_send(req, out, (int)n);
+    free(out);
+    return rc;
 }
 
 static esp_err_t log_api_clear_handler(httpd_req_t *req) {
@@ -2746,9 +2744,6 @@ static esp_err_t system_stats_get_handler(httpd_req_t *req) {
         cJSON_AddNumberToObject(root, "nvs_used", (double)nst.used_entries);
         cJSON_AddNumberToObject(root, "nvs_free", (double)nst.available_entries);
     }
-
-    // Fix35: размер кольца журнала — для бейджа «... байт (кольцо N КБ)»
-    cJSON_AddNumberToObject(root, "log_ring", (double)log_capture_size());
 
     cJSON_AddStringToObject(root, "ver", DM4_FW_VERSION);
 

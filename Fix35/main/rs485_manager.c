@@ -651,6 +651,7 @@ static void rs485_slave_task(void *arg)
 static void entities_load_from_nvs(void);
 static void load_poll_cfg_from_nvs(void);
 static void map_load_from_nvs(void);
+static void xye_autostart_default_task(void);   // Fix35: авто-задание опроса XYE
 
 void rs485_init(void)
 {
@@ -670,6 +671,7 @@ void rs485_init(void)
     if (s_config.proto == RS485_PROTO_XYE) {
         // Fix3: единая задача XYE — приём, эмулятор, мастер, однократные команды
         xTaskCreate(rs485_xye_task, "rs485_xye", 6144, NULL, 4, &s_xye_task_handle);
+        xye_autostart_default_task();   // Fix35: мастер сразу в сети после перезагрузки
     } else if (s_config.mode == RS485_MODE_SLAVE) {
         xTaskCreate(rs485_slave_task, "rs485_slave", 4096, NULL, 4, &s_slave_task_handle);
     }
@@ -737,6 +739,7 @@ esp_err_t rs485_set_config(const rs485_config_t *config)
     if (s_config.proto == RS485_PROTO_XYE) {
         xye_runtime_ensure();
         xTaskCreate(rs485_xye_task, "rs485_xye", 6144, NULL, 4, &s_xye_task_handle);
+        xye_autostart_default_task();   // Fix35: выбрали XYE — query уходит сразу, без «Сохранить»
     } else if (s_config.mode == RS485_MODE_SLAVE) {
         xTaskCreate(rs485_slave_task, "rs485_slave", 4096, NULL, 4, &s_slave_task_handle);
     }
@@ -2144,6 +2147,17 @@ bool xye_task_get(int idx, xye_task_t *out)
     return ok;
 }
 
+// Fix35: авто-задание опроса XYE. Мастер должен быть «в сети» для кондиционера
+// сразу: после выбора протокола XYE и после каждой перезагрузки, если списка
+// заданий ещё нет, создаём задание id=0 (скан 0-63), интервал 300 мс.
+static void xye_autostart_default_task(void)
+{
+    if (xye_task_count() > 0) return;   // свои задания уже есть — не мешаем
+    if (xye_task_add(0, 300, 500) >= 0) {
+        ESP_LOGI(TAG, "Fix35: XYE авто-задание опроса: id=0 (скан 0-63), 300 мс");
+    }
+}
+
 static void xye_tasks_due(void)
 {
     int idx = -1;
@@ -2160,7 +2174,14 @@ static void xye_tasks_due(void)
         // Fix4: id эмулятора больше не пропускается — xye_do_exchange сам
         // выполнит виртуальный обмен и обновит журнал/счётчики
         idx = i;
-        tid = t->id;
+        if (t->id == 0) {
+            // Fix35: «0 = скан 0-63» — по кругу опрашиваем ВСЕ адреса 0..63,
+            // кондиционер слышит мастера независимо от своего id
+            tid = t->scan_id;
+            t->scan_id = (uint8_t)((t->scan_id + 1) % (XYE_MAX_IDS + 1));
+        } else {
+            tid = t->id;
+        }
         tto = t->timeout_ms;
         break;
     }

@@ -90,7 +90,8 @@ typedef struct {
 typedef struct {
     bool     used;
     bool     paused;
-    uint8_t  id;             // 0..0x3F
+    uint8_t  id;             // 0..0x3F; id=0 — режим «скан 0-63» (перебор всех адресов)
+    uint8_t  scan_id;        // Fix35: текущий адрес перебора для задания id=0
     uint32_t interval_ms;    // пауза между опросами
     uint32_t timeout_ms;     // таймаут ожидания ответа
     uint32_t req;            // отправлено запросов

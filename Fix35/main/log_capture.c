@@ -10,21 +10,9 @@
 #include "freertos/task.h"
 #include "esp_log.h"
 #include "esp_log_write.h"
-#include "esp_heap_caps.h"   // Fix35: кольцо в PSRAM, если он есть
 #include "log_capture.h"
 
-/* Fix35: размер кольца подбирается под плату:
-   - платформы с PSRAM (KinCony DM4) — 64 КБ выделяются во внешнюю
-     память и внутреннюю кучу не тратят;
-   - платформы без PSRAM (Waveshare Relay-6CH, внутренняя куча всего
-     ~270 КБ) — 16 КБ: раньше кольцо 64 КБ вместе с Wi-Fi/lwIP/MQTT
-     оставляло устройству ~20 КБ свободной памяти, из-за чего выделение
-     буфера ответа /api/log падало, а вкладка Log забивалась «no mem». */
-#ifdef CONFIG_SPIRAM
 #define LOGC_BUF_SIZE  (64u * 1024u)   // кольцо журнала (64 КБ, ~1000 строк)
-#else
-#define LOGC_BUF_SIZE  (16u * 1024u)   // кольцо журнала (16 КБ, ~250 строк)
-#endif
 #define LOGC_LINE_MAX  512             // максимум одной строки
 
 static char        *s_buf = NULL;      // кольцевой буфер
@@ -113,13 +101,7 @@ void log_capture_init(void)
 {
     if (s_installed) return;
 
-    /* Fix35: на платах с PSRAM сначала пробуем внешнюю память —
-       64 КБ внутренней кучи остаются Wi-Fi/lwIP/веб-серверу.
-       Если PSRAM нет или закончился — обычный malloc (внутренняя куча). */
-#ifdef CONFIG_SPIRAM
-    s_buf = heap_caps_malloc(LOGC_BUF_SIZE, MALLOC_CAP_SPIRAM);
-#endif
-    if (!s_buf) s_buf = malloc(LOGC_BUF_SIZE);
+    s_buf = malloc(LOGC_BUF_SIZE);
     if (!s_buf) return;                  // без памяти — работаем как раньше
 
     // esp_log_set_vprintf возвращает предыдущий обработчик (см. esp_log_write.h)
@@ -136,12 +118,6 @@ uint64_t log_capture_total(void)
     t = s_total;
     portEXIT_CRITICAL(&s_mux);
     return t;
-}
-
-// Fix35: размер кольца в байтах — для бейджа вкладки Log (/api/system/stats).
-size_t log_capture_size(void)
-{
-    return LOGC_BUF_SIZE;
 }
 
 size_t log_capture_get(uint64_t since, char *out, size_t out_len, bool *gap, uint64_t *next)

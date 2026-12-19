@@ -9,7 +9,6 @@
 #include "cJSON.h"
 #include "modules.h"
 #include "gpio_outputs.h"      // switch/light для 6 реле
-#include "net_sync.h"          // Fix35: чистка net-сущностей из HA (чужие объекты)
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -144,7 +143,8 @@ static void mqtt_client_start_locked(void)
 
     esp_mqtt_client_config_t mqtt_cfg = {
         /* Fix32: стек задачи esp-mqtt задан явно (дефолт ~6144). В этой
-           задаче при (ре)подключении выполняется publish_discovery() —
+           задаче при (ре)подключении выполняется publish_discovery(), в т.ч.
+           discovery switch'ей СЕТЕВЫХ объектов (net_sw_publish_one) —
            с объектами соседа в таблице дефолтного стека могло не хватать,
            как это случилось в задаче status_update. */
         .task.stack_size = 8192,
@@ -314,92 +314,6 @@ void mqtt_manager_publish_gpio_discovery(int idx);
 void mqtt_manager_remove_gpio_discovery(int idx);
 
 // ==============================
-// Fix35: ЧИСТКА net-сущностей из Home Assistant.
-//
-// История: до Fix34 discovery включал switch'и СЕТЕВЫХ объектов
-// (net_sw_publish_one, темы net_<hostname>_<kind><idx>) — в HA появлялись
-// дубли одних и тех же выходов: свой switch устройства-владельца и второй
-// switch от соседа, получившего объект по net. Требование (Fix34/Fix35):
-// по MQTT чужие выходы НЕ публикуются — сущность в HA создаёт только
-// устройство, на котором выход физически присутствует.
-//
-// Прошивка продолжает ЧИСТИТЬ брокер: для каждого известного ЧУЖОГО
-// ch/gpi-объекта публикуется ПУСТОЙ retained-payload в его старый
-// config-топик — Home Assistant сама удаляет сущность с пустым retained
-// config. Так вычищаются и следы СТАРЫХ прошивок: retained-конфиги живут
-// на брокере и после обновления устройства. Управление чужими выходами
-// из веб-интерфейса и автоматизации работает как раньше (HTTP /api/net/cmd).
-// ==============================
-#define NET_SW_MAX 24   // сколько чужих ch/gpi объектов отслеживаем для чистки
-typedef struct {
-    bool used;
-    char id[NET_OBJ_ID_MAX];   // "<hostname>:ch<idx>" / "<hostname>:gpi<idx>" (как в net_sync)
-} net_sw_t;
-static net_sw_t s_net_sw[NET_SW_MAX];
-
-// Удалить сущность чужого объекта из HA: пустой retained в config-топик
-// (HA удаляет сущность с пустым config) + снять подписку на set-топик.
-static void net_sw_remove_one(const char *id)
-{
-    if (!s_client) return;
-    char tmp[NET_OBJ_ID_MAX];
-    strncpy(tmp, id, sizeof(tmp) - 1);
-    tmp[sizeof(tmp) - 1] = '\0';
-    char *colon = strchr(tmp, ':');
-    if (!colon) return;
-    char cfg[224], cmd[224];
-    snprintf(cfg, sizeof(cfg), "%s/switch/%s/net_%s_%s/config", ha_prefix(), s_device_id, tmp, colon + 1);
-    snprintf(cmd, sizeof(cmd), "%s/switch/%s/net_%s_%s/set",   ha_prefix(), s_device_id, tmp, colon + 1);
-    mqtt_pub(cfg, "", 1, 1, true);   // пустой retained удаляет сущность из HA
-    esp_mqtt_client_unsubscribe(s_client, cmd);
-}
-
-/* Fix35: чистка net-сущностей. Вызывается из publish_discovery() (при
-   (ре)подключении) и из publish_status (каждые ~2 с). Таблица s_net_sw
-   запоминает, какие объекты уже вычищены в этой сессии, чтобы не слать
-   пустые retained-сообщения каждый тик; новые чужие объекты (в т.ч. после
-   смены имени соседа) вычищаются при появлении. */
-static void mqtt_manager_publish_net_objects(void)
-{
-    if (!s_client || !s_mqtt_connected) return;
-
-    bool keep[NET_SW_MAX] = {false};
-
-    int total = net_sync_total();
-    for (int i = 0; i < total; i++) {
-        net_object_t o;
-        if (!net_sync_get(i, &o)) break;
-        if (o.local) continue;                        // свои объекты публикует сам владелец
-        if (o.kind != NET_T_CH && o.kind != NET_T_GPIO) continue;
-
-        int slot = -1;
-        for (int k = 0; k < NET_SW_MAX; k++) {
-            if (s_net_sw[k].used && strcmp(s_net_sw[k].id, o.id) == 0) { slot = k; break; }
-        }
-        if (slot < 0) {
-            // чужой объект ещё не вычищен в этой сессии — удалить сущность из HA
-            for (int k = 0; k < NET_SW_MAX; k++) {
-                if (!s_net_sw[k].used) { slot = k; break; }
-            }
-            if (slot < 0) continue;   // таблица полна — пропускаем (чистка уже была)
-            memset(&s_net_sw[slot], 0, sizeof(s_net_sw[slot]));
-            s_net_sw[slot].used = true;
-            strncpy(s_net_sw[slot].id, o.id, sizeof(s_net_sw[slot].id) - 1);
-            net_sw_remove_one(o.id);
-            ESP_LOGI(TAG, "NET: сущность соседа %s удалена из Home Assistant (net-объекты в MQTT не публикуются)", o.id);
-        }
-        keep[slot] = true;
-    }
-
-    // объекты, которых больше нет у соседей — слот освобождается
-    for (int k = 0; k < NET_SW_MAX; k++) {
-        if (s_net_sw[k].used && !keep[k]) {
-            memset(&s_net_sw[k], 0, sizeof(s_net_sw[k]));
-        }
-    }
-}
-
-// ==============================
 // Discovery всех сущностей (по флагам иконок MQTT)
 // ==============================
 static void publish_discovery(void)
@@ -426,10 +340,6 @@ static void publish_discovery(void)
             mqtt_manager_remove_gpio_discovery(i);
         }
     }
-
-    // Fix35: чужие выходы (net-объекты) в HA не публикуем — заодно вычищаем
-    // следы старых прошивок (retained-конфиги net-сущностей на брокере).
-    mqtt_manager_publish_net_objects();
 }
 
 // ==============================
@@ -982,9 +892,6 @@ void mqtt_manager_publish_status(const dm4_status_t *status)
             mqtt_pub(topic, gpio_outputs_get(i) ? "ON" : "OFF", 0, 0, false);   /* Fix20/Fix14: QoS0 */
         }
     }
-
-    // Fix35: чистка net-сущностей (чужие выходы публикует только владелец).
-    mqtt_manager_publish_net_objects();
 }
 
 bool mqtt_manager_is_enabled(void)
