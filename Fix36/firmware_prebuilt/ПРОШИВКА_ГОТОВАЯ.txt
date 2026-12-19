@@ -1,0 +1,33 @@
+ГОТОВЫЕ ОБРАЗЫ ПРОШИВКИ — ESP32-S3 Relay 6CH (CH6) 1.2 Fix36
+=============================================================
+
+Собрано в ESP-IDF v6.0.0 (target esp32s3, flash 8 МБ, dio/40m).
+Размер приложения: 1.28 МБ (OTA-слот 2 МБ, запас 0.72 МБ).
+
+Состав:
+  bootloader.bin          — загрузчик           -> 0x0
+  partition-table.bin     — таблица разделов    -> 0x8000  (В КЛЮЧЕ Fix36: ota_0/ota_1!)
+  ch6-app-1.2-Fix36.bin   — приложение          -> 0x10000 (раздел ota_0)
+  ota-data-initial.bin    — otadata (пустой)    -> 0x400000
+
+Прошивка по USB (espTool из ESP-IDF; из папки с этими файлами):
+
+  python -m esptool --chip esp32s3 -b 460800 --before default-reset --after hard-reset write-flash --flash-mode dio --flash-size 8MB --flash-freq 40m 0x0 bootloader.bin 0x8000 partition-table.bin 0x10000 ch6-app-1.2-Fix36.bin 0x400000 ota-data-initial.bin
+
+Или без сборки, если esptool установлен отдельно (pip install esptool):
+
+  esptool --chip esp32s3 -b 460800 write-flash --flash-mode dio --flash-size 8MB --flash-freq 40m 0x0 bootloader.bin 0x8000 partition-table.bin 0x10000 ch6-app-1.2-Fix36.bin 0x400000 ota-data-initial.bin
+
+ВАЖНО:
+- Записываются ТОЛЬКО области 0x0-0x21000, 0x10000-0x210000 и 0x400000:
+  настройки (NVS на 0x9000) и образы «Сохранить» (storage на 0x210000)
+  НЕ ТРОГАЮТСЯ — они сохранятся.
+- Ключевой смысл Fix36 — НОВАЯ таблица разделов (0x8000) со слотами
+  OTA: ota_0 на месте factory (0x10000), otadata 0x400000, ota_1 0x410000.
+  Без неё «Настройки -> Обновление устройства» работать не будет.
+- После прошивки проверьте Настройки -> Log: «Версия» = «ESP32-S3 Relay
+  6CH 1.2 Fix36», затем попробуйте обновление из веб-интерфейса.
+
+НЕ прошивайте app-файл как единый merged-образ с 0x0: непрерывная запись
+стерла бы NVS и storage. Прикладываемые 4 файла с отдельными адресами —
+безопасный способ (то же, что делает idf.py flash).
