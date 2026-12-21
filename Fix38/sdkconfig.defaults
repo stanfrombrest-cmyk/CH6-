@@ -1,0 +1,17 @@
+# sdkconfig.defaults — ESP32-S3-Relay-6CH (ESP-IDF 6.0)
+# Применяется при ПЕРВОЙ сборке (когда в корне ещё нет sdkconfig).
+# В Fix32 в корне лежит и полный sdkconfig — он главный.
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="8MB"
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=4096
+CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y
+# Fix31/32: пул сокетов lwIP. Дефолт ESP-IDF = 10 не хватал: httpd (до 11
+# сокетов) + mDNS 2 + MQTT 1 + исходящие соединения net_sync (опрос соседа
+# и команды) — из-за этого net-объекты соседа не появлялись. 30 — запас.
+CONFIG_LWIP_MAX_SOCKETS=30
+# Fix38: SNTP с тремя серверами — пользовательский + pool.ntp.org +
+# time.google.com; время синхронизируется даже если один сервер недоступен
+CONFIG_LWIP_SNTP_MAX_SERVERS=3
